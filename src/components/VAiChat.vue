@@ -60,7 +60,12 @@ import type { ComponentPublicInstance } from "vue";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { useChat } from "@ai-sdk/vue";
 import { whenever } from "@vueuse/core";
-import { convertToModelMessages, streamText, toUIMessageStream } from "ai";
+import {
+  APICallError,
+  convertToModelMessages,
+  streamText,
+  toUIMessageStream,
+} from "ai";
 import abbreviation from "markdown-it-abbr";
 import deflist from "markdown-it-deflist";
 import { full as emoji } from "markdown-it-emoji";
@@ -71,6 +76,7 @@ import subscript from "markdown-it-sub";
 import superscript from "markdown-it-sup";
 import taskLists from "markdown-it-task-lists";
 import { storeToRefs } from "pinia";
+import { normalizeError } from "universal-error-normalizer";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -89,14 +95,27 @@ class CustomChatTransport implements ChatTransport<UIMessage> {
   async sendMessages({
     messages,
   }: Parameters<ChatTransport<UIMessage>["sendMessages"]>[0]) {
-    if (this.model)
-      return toUIMessageStream(
-        streamText({
-          messages: await convertToModelMessages(messages),
-          model: this.model,
-        }),
-      );
-    else throw new Error("The model is not defined.");
+    if (this.model) {
+      const { stream } = streamText({
+        messages: await convertToModelMessages(messages),
+        model: this.model,
+      });
+      return toUIMessageStream({
+        onError: (error) => {
+          if (APICallError.isInstance(error) && error.responseBody) {
+            try {
+              const { message } = normalizeError(
+                JSON.parse(error.responseBody),
+              );
+              return message;
+            } catch {
+              return error.responseBody;
+            }
+          } else return error instanceof Error ? error.message : String(error);
+        },
+        stream,
+      });
+    } else throw new Error("The model is not defined.");
   }
   updateModel(model: LanguageModel | undefined) {
     this.model = model;
