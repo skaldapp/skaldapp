@@ -42,8 +42,7 @@ const $q = useQuasar(),
       text === node.url ? node.url : `[${text}](${node.url as string})`)(
       state.containerPhrasing(node, info),
     ),
-  text: Handle = ({ value }) =>
-    value.replace(/\*/g, "\\*").replace(/`/g, "\\`"),
+  text: Handle = ({ value }) => value,
   handlers = { link, text },
   ioStore = useIoStore(),
   mainStore = useMainStore(),
