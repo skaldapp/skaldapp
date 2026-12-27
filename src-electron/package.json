@@ -5,7 +5,7 @@
   "description": "Quasar Electron Folder",
   "type": "module",
   "dependencies": {
-    "@quasar/app-vite": "^3.10.4",
+    "@quasar/app-vite": "^3.11.0",
     "electron-updater": "^6.8.11",
     "mime": "^4.1.2"
   },
