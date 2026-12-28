@@ -198,7 +198,7 @@ watch(
           apiKey && model && baseURL
             ? createOpenAIProvider({
                 apiKey,
-                baseURL,
+                baseURL: baseURL.replace(/\/v1$/, ""),
                 dangerouslyAllowBrowser,
                 model,
               })
