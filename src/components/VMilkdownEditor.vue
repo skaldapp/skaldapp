@@ -3,9 +3,11 @@ Milkdown(@click.capture="navigate")
 </template>
 
 <script setup lang="ts">
+import type { AIProviderConfigValue } from "@milkdown/crepe/feature/ai";
 import type { Handle } from "mdast-util-to-markdown";
 
 import { Crepe } from "@milkdown/crepe";
+import { createOpenAIProvider } from "@milkdown/crepe/llm-providers/openai";
 import darkTheme from "@milkdown/crepe/theme/frame-dark.css?inline";
 import lightTheme from "@milkdown/crepe/theme/frame.css?inline";
 import { remarkStringifyOptionsCtx } from "@milkdown/kit/core";
@@ -22,7 +24,6 @@ import {
 } from "@skaldapp/milkdown-copilot";
 import { sharedStore } from "@skaldapp/shared";
 import { useStyleTag } from "@vueuse/core";
-import { split } from "hexo-front-matter";
 import { storeToRefs } from "pinia";
 import { highlight, languages } from "prismjs";
 import { useQuasar } from "quasar";
@@ -36,6 +37,7 @@ import { useMainStore } from "@/stores/main";
 
 const $q = useQuasar(),
   blockCaptionPlaceholderText = "Write Image Title",
+  dangerouslyAllowBrowser = true,
   dataStore = useDataStore(),
   link: Handle = (node, parent, state, info) =>
     ((text) =>
@@ -47,7 +49,6 @@ const $q = useQuasar(),
   ioStore = useIoStore(),
   mainStore = useMainStore(),
   urls = new Map(),
-  yaml = "---",
   { css } = useStyleTag($q.dark.isActive ? darkTheme : lightTheme),
   { getModel } = dataStore,
   { getObjectBlob, headObject, putObject } = ioStore,
@@ -56,8 +57,7 @@ const $q = useQuasar(),
   { selected } = storeToRefs(dataStore),
   { t } = useI18n();
 
-let front = "",
-  textModel = await getModel(selected.value);
+let textModel = await getModel(selected.value);
 
 const clearUrls = () => {
     [...urls.values()].forEach((url) => {
@@ -103,16 +103,10 @@ const clearUrls = () => {
       proxyDomURL,
     },
   },
-  getValue = () => {
-    const value = textModel.getValue(),
-      { content, data, prefixSeparator, separator } = split(value);
-    if (data && separator === yaml && prefixSeparator) {
-      front = data;
-      return content;
-    } else {
-      front = "";
-      return value;
-    }
+  features = {
+    [Crepe.Feature.AI]: true,
+    [Crepe.Feature.Mermaid]: true,
+    [Crepe.Feature.TopBar]: true,
   },
   navigate = (e: MouseEvent) => {
     const target = e.target as Element | null;
@@ -135,29 +129,23 @@ const clearUrls = () => {
         }
     }
   },
-  { get } = useEditor((root) => {
-    const defaultValue = getValue(),
-      crepe = new Crepe({ defaultValue, featureConfigs, root });
+  { get, loading } = useEditor((root) => {
+    const defaultValue = textModel.getValue(),
+      crepe = new Crepe({
+        defaultValue,
+        exclude: ["Footnote"],
+        featureConfigs,
+        features,
+        root,
+      });
 
     crepe
       .on((api) => {
         api.markdownUpdated((ctx, markdown) => {
-          textModel.setValue(
-            front
-              ? `${yaml}
-${front}
-${yaml}
-
-${markdown}`
-              : markdown,
-          );
+          textModel.setValue(markdown);
         });
       })
       .editor.config((ctx) => {
-        ctx.set(apiKeySlice, openAI.value.apiKey ?? "");
-        ctx.set(baseURLSlice, openAI.value.baseURL ?? "");
-        ctx.set(endpointSlice, openAI.value.endpoint ?? "");
-        ctx.set(modelSlice, openAI.value.model ?? "");
         ctx.set(filenameSlice, `${selected.value}.md`);
         ctx.set(remarkStringifyOptionsCtx, { handlers });
       })
@@ -187,7 +175,7 @@ ${markdown}`
 watch(selected, async (value) => {
   textModel = await getModel(value);
   clearUrls();
-  get()?.action(replaceAll(getValue(), true));
+  get()?.action(replaceAll(textModel.getValue(), true));
   get()?.action((ctx) => {
     ctx.set(filenameSlice, `${value}.md`);
   });
@@ -202,16 +190,30 @@ watch(
 );
 
 watch(
-  openAI,
-  (value) => {
-    get()?.action((ctx) => {
-      ctx.set(apiKeySlice, value.apiKey ?? "");
-      ctx.set(baseURLSlice, value.baseURL ?? "");
-      ctx.set(endpointSlice, value.endpoint ?? "");
-      ctx.set(modelSlice, value.model ?? "");
-    });
+  [loading, openAI],
+  ([isLoading, { apiKey, baseURL, endpoint, model }]) => {
+    if (!isLoading)
+      get()?.action((ctx) => {
+        const provider =
+          apiKey && model && baseURL
+            ? createOpenAIProvider({
+                apiKey,
+                baseURL,
+                dangerouslyAllowBrowser,
+                model,
+              })
+            : undefined;
+        ctx.set(apiKeySlice, apiKey ?? "");
+        ctx.set(baseURLSlice, baseURL ?? "");
+        ctx.set(endpointSlice, endpoint ?? "");
+        ctx.set(modelSlice, model ?? "");
+        ctx.update<AIProviderConfigValue, "aiProviderConfig">(
+          "aiProviderConfig",
+          (prev) => ({ ...prev, provider }),
+        );
+      });
   },
-  { deep },
+  { deep, immediate },
 );
 
 onUnmounted(clearUrls);
@@ -220,6 +222,10 @@ onUnmounted(clearUrls);
 <style scoped lang="scss">
 :deep(.milkdown) {
   height: 100%;
+  overflow-y: auto;
+}
+:deep(.milkdown) .milkdown-ai-diff-actions {
+  bottom: 48px;
 }
 :deep(.milkdown) .ProseMirror {
   @media (max-width: $breakpoint-sm-max) {
