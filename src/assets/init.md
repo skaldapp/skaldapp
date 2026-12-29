@@ -1,17 +1,15 @@
 ---
 title:
 description:
-keywords:
-  -
+keywords: []
 attrs:
-  un-cloak: true
-  class:
-    - container
-    - mx-auto
-    - prose
-    - prose-sm
-    - sm:prose-base
-    - dark:prose-invert
+  - un-cloak
+  - container
+  - mx-auto
+  - prose
+  - prose-sm
+  - sm:prose-base
+  - dark:prose-invert
 hidden: false
 template: false
 icon: twemoji:page-facing-up
